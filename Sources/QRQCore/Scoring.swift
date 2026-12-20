@@ -74,7 +74,30 @@ public enum Scoring {
         Int((Double(Morse.units(of: sent)) * cpm / 100).rounded())
     }
 
-    /// Multiplier for the time from the end of the sound to pressing Return: 3% less per second, never below half.
+    /// Share of an item's points each repeat takes away: one repeat keeps 75%, two 50%, three 25%, four none.
+    public static let repeatPenalty = 0.25
+
+    public static func repeatFactor(_ repeats: Int) -> Double {
+        max(0, 1 - repeatPenalty * Double(max(0, repeats)))
+    }
+
+    /// Typing time allowed for each character of the item before it counts as thinking time.
+    public static let typingAllowancePerCharacter = 0.4
+
+    /// The seconds that count against the score: the reaction (from the end of the sound to the first key) plus any
+    /// typing beyond `typingAllowancePerCharacter` for each character, so a long item isn't penalised for taking longer
+    /// to type, but pressing one key quickly and then thinking doesn't help. Times are seconds from the start of the
+    /// first tone. Without a first-key time (older attempts) it's the time from the end of the sound to Return.
+    /// Nil when the answer wasn't timed.
+    public static func slowSeconds(length: Int, soundDuration: Double, firstKeyTime: Double?, responseTime: Double?) -> Double? {
+        guard let responseTime else { return nil }
+        guard let firstKeyTime else { return max(0, responseTime - soundDuration) }
+        let reaction = max(0, firstKeyTime - soundDuration)
+        let typing = max(0, responseTime - max(firstKeyTime, soundDuration))
+        return reaction + max(0, typing - typingAllowancePerCharacter * Double(length))
+    }
+
+    /// Multiplier for the slow seconds (`slowSeconds`): 3% less per second, never below half.
     public static func responseFactor(seconds: Double?) -> Double {
         guard let seconds else { return 1 }
         return max(minimumResponseFactor, 1 - responsePenaltyPerSecond * max(0, seconds))
@@ -83,17 +106,17 @@ public enum Scoring {
     /// Points for one item.
     ///
     /// Each wrong character costs its share of the maximum (1 / length: a five-character group keeps 80% with one
-    /// error, 60% with two), a slow response costs a little more (`responseFactor`), and a repeated item scores
-    /// nothing. Any error still counts as a miss for the speed and the correct count (`CallResult.isCorrect`).
-    /// `responseTime` is nil for attempts recorded before response timing.
+    /// error, 60% with two), each repeat a quarter (`repeatFactor`), and slowness a little more (`responseFactor` of
+    /// `slowSeconds`, nil when untimed). Any error still counts as a miss for the speed and the correct count
+    /// (`CallResult.isCorrect`).
     ///
-    /// Until 2026-11-24 (QRQ Trainer 1.6.0 and the web version before then) each error cost 2 / length. Points are
-    /// stored when an item is answered, so older attempts keep the points they scored.
-    public static func points(sent: String, received: String, cpm: Double, repeated: Bool, responseTime: Double? = nil) -> Int {
-        guard !repeated else { return 0 }
+    /// Points are stored when an item is answered, so older attempts keep the points they scored under the rules of
+    /// the time: until 2026-11-24 each error cost 2 / length; until 2026-12-20 a repeated item scored nothing and the
+    /// time penalty counted all the time from the end of the sound to Return.
+    public static func points(sent: String, received: String, cpm: Double, repeats: Int = 0, slowSeconds: Double? = nil) -> Int {
         let errors = editDistance(sent, received)
         let accuracy = max(0, 1 - Double(errors) / Double(max(sent.count, 1)))
         let base = Double(Morse.units(of: sent)) * cpm / 100
-        return Int((base * accuracy * responseFactor(seconds: responseTime)).rounded())
+        return Int((base * accuracy * repeatFactor(repeats) * responseFactor(seconds: slowSeconds)).rounded())
     }
 }

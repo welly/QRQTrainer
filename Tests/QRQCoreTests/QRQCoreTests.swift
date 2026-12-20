@@ -61,26 +61,26 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
     }
 
     @Test func points() {
-        let full = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 200, repeated: false)
-        let oneOff = Scoring.points(sent: "DL1ABC", received: "DL1ABX", cpm: 200, repeated: false)
+        let full = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 200)
+        let oneOff = Scoring.points(sent: "DL1ABC", received: "DL1ABX", cpm: 200)
         #expect(full > oneOff)
         #expect(oneOff > 0)
-        #expect(Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 200, repeated: true) == 0)
-        #expect(Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 400, repeated: false) > full)
+        #expect(Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 200, repeats: 1) == Int((Double(full) * 0.75).rounded()))
+        #expect(Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 400) > full)
     }
 
     @Test func eachErrorCostsItsShareOfTheItem() {
         // 1 − errors / length: a five-character group keeps 100 / 80 / 60 / 40 / 20 / 0%.
         let max = Double(Scoring.maxPoints(sent: "KQ7XR", cpm: 500))
         for (received, share) in [("KQ7XR", 1.0), ("KQ7XA", 0.8), ("KQ7AA", 0.6), ("KQAAA", 0.4), ("KAAAA", 0.2), ("AAAAA", 0.0), ("", 0.0)] {
-            let points = Scoring.points(sent: "KQ7XR", received: received, cpm: 500, repeated: false)
+            let points = Scoring.points(sent: "KQ7XR", received: received, cpm: 500)
             #expect(points == Int((max * share).rounded()), "\(received)")
         }
         // A two-character item with one error keeps half; it used to score nothing.
-        #expect(Scoring.points(sent: "TU", received: "TA", cpm: 100, repeated: false)
+        #expect(Scoring.points(sent: "TU", received: "TA", cpm: 100)
                 == Int((Double(Scoring.maxPoints(sent: "TU", cpm: 100)) / 2).rounded()))
         // More errors than characters (extra characters typed) can't go below nothing.
-        #expect(Scoring.points(sent: "K", received: "XYZ", cpm: 100, repeated: false) == 0)
+        #expect(Scoring.points(sent: "K", received: "XYZ", cpm: 100) == 0)
     }
 
     @Test func anyErrorIsStillAMiss() {
@@ -103,7 +103,7 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
         s.markRepeated()
         let r = s.submit("ja1abc")
         #expect(r?.isCorrect == true)
-        #expect(r?.points == 0)
+        #expect(r?.points == Int((Double(Scoring.maxPoints(sent: "JA1ABC", cpm: 99)) * 0.75).rounded()))  // one repeat: 75%
         #expect(close(s.currentCPM, 99))  // repeated & correct: unchanged
         #expect(s.isFinished)
         #expect(s.submit("X") == nil)
@@ -202,7 +202,7 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
     }
 
     @Test func symbolGroupsScore() {
-        #expect(Scoring.points(sent: "?/=", received: "?/=", cpm: 200, repeated: false) > 0)
+        #expect(Scoring.points(sent: "?/=", received: "?/=", cpm: 200) > 0)
     }
 
     @Test func fixedSpeedNeverChanges() {
@@ -302,8 +302,8 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
     }
 
     @Test func slowerAnswersScoreLess() {
-        let fast = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 300, repeated: false, responseTime: 0.5)
-        let slow = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 300, repeated: false, responseTime: 3)
+        let fast = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 300, slowSeconds: 0.5)
+        let slow = Scoring.points(sent: "DL1ABC", received: "DL1ABC", cpm: 300, slowSeconds: 3)
         #expect(fast > slow)
         #expect(fast <= Scoring.maxPoints(sent: "DL1ABC", cpm: 300))
     }
@@ -328,11 +328,11 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
 @Suite struct ResponseFromStartTests {
     @Test func penaltyOnlyCountsTimeAfterTheSound() {
         var s = TrainingSession(config: TrainingConfig(count: 2), callsigns: ["K1AB", "K1AB"])
-        // 1.5 s response to a 1 s sound: penalised for 0.5 s.
+        // 1.5 s response to a 1 s sound, with no first-key time (as older attempts): penalised for the 0.5 s after it.
         let r = s.submit("K1AB", responseTime: 1.5, soundDuration: 1.0)
         #expect(r?.responseMs == 1500)
         #expect(r?.soundMs == 1000)
-        #expect(r?.points == Scoring.points(sent: "K1AB", received: "K1AB", cpm: 100, repeated: false, responseTime: 0.5))
+        #expect(r?.points == Scoring.points(sent: "K1AB", received: "K1AB", cpm: 100, slowSeconds: 0.5))
     }
 
     @Test func answeringDuringTheSoundIsInstant() {
@@ -424,5 +424,67 @@ private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-9) -> Bool
         #expect(caption(.words, 1, 12, words: .top100) == "Words · Top 100 · 50 per attempt")
         #expect(caption(.words, 3, 7) == "Words · 3–7 letters · 50 per attempt")
         #expect(caption(.needsWork, 4, 4) == "Needs work · groups of 4 · 50 per attempt")
+    }
+}
+
+@Suite struct RepeatAndReactionTests {
+    @Test func eachRepeatCostsAQuarter() {
+        let full = Double(Scoring.maxPoints(sent: "G4ABC", cpm: 200))
+        for (repeats, share) in [(0, 1.0), (1, 0.75), (2, 0.5), (3, 0.25), (4, 0.0), (7, 0.0)] {
+            #expect(Scoring.points(sent: "G4ABC", received: "G4ABC", cpm: 200, repeats: repeats) == Int((full * share).rounded()), "\(repeats)")
+        }
+        // Repeats and errors combine: one repeat and one error in five characters keeps 75% × 80%.
+        #expect(Scoring.points(sent: "G4ABC", received: "G4ABX", cpm: 200, repeats: 1) == Int((full * 0.6).rounded()))
+    }
+
+    @Test func sessionCountsRepeats() {
+        var s = TrainingSession(config: TrainingConfig(count: 2, startCPM: 100, stepPercent: 10), callsigns: ["G4ABC", "K1AB"])
+        s.markRepeated()
+        s.markRepeated()
+        let r = s.submit("G4ABC")
+        #expect(r?.repeats == 2)
+        #expect(r?.repeated == true)
+        #expect(r?.points == Int((Double(Scoring.maxPoints(sent: "G4ABC", cpm: 100)) * 0.5).rounded()))
+        #expect(r?.maxPoints == Scoring.maxPoints(sent: "G4ABC", cpm: 100))
+        #expect(s.currentCPM == 100)  // a repeated item still doesn't raise the speed
+        #expect(s.currentRepeats == 0)
+    }
+
+    @Test func olderAttemptsReadAsOneRepeat() throws {
+        let json = #"{"index":0,"sent":"K1AB","received":"K1AB","cpm":100,"points":0,"repeated":true}"#
+        let r = try JSONDecoder().decode(CallResult.self, from: Data(json.utf8))
+        #expect(r.repeats == nil)
+        #expect(r.repeatCount == 1)
+    }
+
+    @Test func slowSecondsAreTheReactionPlusSlowTyping() {
+        // 1 s of sound, first key 0.4 s after it, Return 1.2 s after that: a 5-character item is allowed 2 s of typing.
+        #expect(abs(Scoring.slowSeconds(length: 5, soundDuration: 1, firstKeyTime: 1.4, responseTime: 2.6)! - 0.4) < 1e-9)
+        // The same typing time for 2 characters (0.8 s allowed) counts 0.4 s more.
+        #expect(abs(Scoring.slowSeconds(length: 2, soundDuration: 1, firstKeyTime: 1.4, responseTime: 2.6)! - 0.8) < 1e-9)
+        // Typed during the sound: no reaction time, and only typing after the sound counts.
+        #expect(abs(Scoring.slowSeconds(length: 2, soundDuration: 1, firstKeyTime: 0.8, responseTime: 1.5)!) < 1e-9)
+        // No first-key time (older attempts): everything after the sound.
+        #expect(abs(Scoring.slowSeconds(length: 5, soundDuration: 1, firstKeyTime: nil, responseTime: 2.6)! - 1.6) < 1e-9)
+        #expect(Scoring.slowSeconds(length: 5, soundDuration: 1, firstKeyTime: 1.4, responseTime: nil) == nil)
+    }
+
+    @Test func longItemsArentPenalisedForTyping() {
+        // Same 0.3 s reaction; the 10-character item takes longer to type but scores the same share.
+        var s = TrainingSession(config: TrainingConfig(count: 2), callsigns: ["AB", "ABCDEFGHIJ"])
+        let short = Scoring.slowSeconds(length: 2, soundDuration: 1, firstKeyTime: 1.3, responseTime: 1.3 + 0.6)!
+        let longer = Scoring.slowSeconds(length: 10, soundDuration: 1, firstKeyTime: 1.3, responseTime: 1.3 + 3.0)!
+        #expect(abs(short - 0.3) < 1e-9 && abs(longer - 0.3) < 1e-9)
+        _ = s.submit("AB", responseTime: 1.3 + 0.6, soundDuration: 1, firstKeyTime: 1.3)
+        let long = s.submit("ABCDEFGHIJ", responseTime: 1.3 + 3.0, soundDuration: 1, firstKeyTime: 1.3)
+        #expect(long?.points == Int((Double(long!.maxPoints) * Scoring.responseFactor(seconds: 0.3)).rounded()))
+        #expect(long?.reactionMs == 300)
+    }
+
+    @Test func reactionFallsBackToTimeAfterTheSound() {
+        let old = CallResult(index: 0, sent: "E", received: "E", cpm: 100, points: 0, repeated: false, responseMs: 1500, soundMs: 300)
+        #expect(old.reactionMs == 1200)
+        let early = CallResult(index: 0, sent: "E", received: "E", cpm: 100, points: 0, repeated: false, responseMs: 900, soundMs: 400, firstKeyMs: 300)
+        #expect(early.reactionMs == 0)
     }
 }

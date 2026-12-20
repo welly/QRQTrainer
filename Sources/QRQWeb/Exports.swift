@@ -258,7 +258,9 @@ private func detail(_ r: CallResult) -> JSON {
         case .extra(let t): .array([.string("extra"), .null, .string(String(t))])
         }
     }
-    return .object([("maxPoints", .number(Double(r.maxPoints))), ("errors", .number(Double(r.errors))), ("align", .array(align))])
+    return .object([("maxPoints", .number(Double(r.maxPoints))), ("errors", .number(Double(r.errors))),
+                     ("repeats", .number(Double(r.repeatCount))), ("reactionMs", r.reactionMs.map { .number(Double($0)) } ?? .null),
+                     ("align", .array(align))])
 }
 
 // MARK: Results as JSON (the Mac app's history.json keys)
@@ -268,6 +270,7 @@ private func encode(_ r: CallResult) -> JSON {
         ("index", .number(Double(r.index))), ("sent", .string(r.sent)), ("received", .string(r.received)),
         ("cpm", .number(r.cpm)), ("points", .number(Double(r.points))), ("repeated", .bool(r.repeated)),
     ]
+    if let n = r.repeats { members.append(("repeats", .number(Double(n)))) }
     if let ms = r.responseMs { members.append(("responseMs", .number(Double(ms)))) }
     if let ms = r.soundMs { members.append(("soundMs", .number(Double(ms)))) }
     if let ms = r.firstKeyMs { members.append(("firstKeyMs", .number(Double(ms)))) }
@@ -278,6 +281,7 @@ private func callResult(_ json: JSON) -> CallResult? {
     guard let sent = json["sent"]?.string, let received = json["received"]?.string, let cpm = json["cpm"]?.double else { return nil }
     return CallResult(index: Int(json["index"]?.double ?? 0), sent: sent, received: received, cpm: cpm,
                       points: Int(json["points"]?.double ?? 0), repeated: json["repeated"]?.bool ?? false,
+                      repeats: json["repeats"]?.double.map { Int($0) },
                       responseMs: json["responseMs"]?.double.map { Int($0) }, soundMs: json["soundMs"]?.double.map { Int($0) },
                       firstKeyMs: json["firstKeyMs"]?.double.map { Int($0) })
 }

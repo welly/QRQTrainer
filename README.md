@@ -16,7 +16,7 @@ Built with SwiftUI, Swift Charts and AVAudioEngine. Requires **macOS 14 Sonoma o
 
 - **Adaptive speed.** Every correct copy raises the speed by a configurable percentage (4% by default); every miss lowers it.
 - **Real-speed Morse.** Each callsign is rendered sample-accurately with raised-cosine keying. It stays clean up to 500 CPM (100 WPM), with no element jitter.
-- **Scoring.** Points grow with the callsign's Morse length and the speed it was sent at. Each wrong character costs points, a slow answer costs a little, and a repeated callsign (F6 / ⌘R) scores nothing. Results show the maximum and gained points and the response time for each item.
+- **Scoring.** Points grow with the callsign's Morse length and the speed it was sent at. Each wrong character costs its share, a slow reaction costs a little (typing isn't counted against you), and each repeat (F6 / ⌘R) costs a quarter. Results show the maximum and gained points, your reaction time and the total time for each item.
 - **Instant feedback.** You see what was sent next to what you typed, with each mistake highlighted.
 - **Results.** A per-attempt speed chart, a full callsign table, and personal-best detection.
 - **Insights.** Accuracy and instant recognition (ICR) for every character: which you copy instantly and which need work, your common mix-ups (e.g. 5 → H, with their Morse) and accuracy by speed. A copy is instant when it's correct and you type the first key within 1 second of the sound ending. **Practise these** switches Train to the Needs work mode, which drills your weakest characters.
@@ -115,17 +115,29 @@ Data is stored in `~/Library/Application Support/QRQTrainer/`.
 
 ```
 max points = morseUnits(item) × CPM / 100
-points     = max points × max(0, 1 − errors / length) × max(0.5, 1 − 0.03 × ms / 1000)
+points     = max points × max(0, 1 − errors / length) × max(0, 1 − 0.25 × repeats) × max(0.5, 1 − 0.03 × slow ms / 1000)
+slow ms    = reaction + max(0, typing − 400 ms × length)
 ```
 
 `errors` is the edit distance between what was sent and what you typed, so each wrong, missing or extra character
 costs its share of the item (a five-character group keeps 80% of its points with one error). Any error still counts as a
-miss: the speed drops, and it isn't counted as correct. Before 2026-11-24 each error cost twice that (2 / length);
-attempts from then keep the points they scored. The response time is measured, as in RufzXP,
-from the start of the first tone (allowing for output latency) to pressing Return. Only the part after the sound has
-ended counts against the score, so long or slow items aren't penalised for their length: `ms` is the response time minus
-the sound's length, never below 0. Every 1000 ms of it costs 3% of the points, and a correct copy always keeps at least half. A repeated item scores 0.
-Attempts recorded before response timing was added have no response time and weren't penalised for it.
+miss: the speed drops, and it isn't counted as correct.
+
+Each repeat (F6 / ⌘R) costs a quarter of the item's points: one repeat keeps 75%, two 50%, three 25%, four none. A
+repeated item still doesn't raise the speed, and doesn't count as instantly recognised.
+
+Times are measured from when the first tone is heard (allowing for output latency). The **reaction** is the time from
+the end of the sound to the first key: how quickly you recognised it. **Typing** is from then (or from the end of the
+sound, if you started during it) to Return; up to 400 ms per character of it is free, so long items aren't penalised for
+taking longer to type, but pressing one key and then thinking doesn't help. Every 1000 ms of slow time costs 3% of the
+points, and a correct copy always keeps at least half. The results show the reaction, and the total from the start of
+the sound to Return (as RufzXP measures it).
+
+Points are stored when an item is answered, so older attempts keep the points they scored under the rules of the time:
+before 2026-11-24 each error cost 2 / length; before 2026-12-20 a repeated item scored 0 and all the time from the end of
+the sound to Return counted. Attempts from before first-key timing show the time from the end of the sound to Return as
+their reaction, and those from before response timing have no times and weren't penalised.
+
 Best score, peak speed and the attempt count compare only attempts of the same kind (mode, lengths, characters,
 Farnsworth, fixed speed, callsign source) and the same attempt length (50 is the classic); the Train screen names them above
 the score tiles.

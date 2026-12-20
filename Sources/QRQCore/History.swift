@@ -34,7 +34,7 @@ public struct HistoryStore: Sendable {
 
     public static func csv(_ records: [AttemptRecord]) -> String {
         let iso = ISO8601DateFormatter()
-        var lines = ["date,source,callsigns,score,correct,peak_cpm,peak_wpm,average_cpm,start_cpm,average_response_ms"]
+        var lines = ["date,source,callsigns,score,correct,peak_cpm,peak_wpm,average_cpm,start_cpm,average_response_ms,average_reaction_ms"]
         for r in records.sorted(by: { $0.date < $1.date }) {
             // Built field by field: one big array literal is too slow for some compilers to type-check.
             let source = "\"" + r.source.replacingOccurrences(of: "\"", with: "\"\"") + "\""
@@ -47,6 +47,7 @@ public struct HistoryStore: Sendable {
             fields.append(String(Int(r.averageCPM.rounded())))
             fields.append(String(Int(r.config.startCPM.rounded())))
             fields.append(r.averageResponseMs.map { String($0) } ?? "")
+            fields.append(r.averageReactionMs.map { String($0) } ?? "")
             lines.append(fields.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

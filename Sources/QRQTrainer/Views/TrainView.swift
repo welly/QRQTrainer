@@ -149,7 +149,7 @@ private struct ReadyView: View {
                 Card {
                     HStack(alignment: .top, spacing: 24) {
                         tip("ear", "Copy in your head", "Don't write while listening. Hear the whole \(item), then type it.")
-                        tip("arrow.counterclockwise", "Repeat with F6 / ⌘R", "Plays it again, but that \(item) scores nothing.")
+                        tip("arrow.counterclockwise", "Repeat with F6 / ⌘R", "Plays it again. Each repeat costs a quarter of that \(item)'s points.")
                         if fixedSpeed {
                             tip("equal.circle", "Speed stays fixed", "Every \(item) is sent at the speed you chose.")
                         } else {
@@ -255,7 +255,7 @@ private struct CopyingView: View {
                 Button("Repeat", systemImage: "arrow.counterclockwise") { trainer.repeatCurrent() }
                     .disabled(!trainer.awaitingAnswer)
                 KeyHint("F6")
-                Text("no points for a repeat").font(.caption).foregroundStyle(.secondary)
+                Text("each repeat costs a quarter of the points").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 KeyHint("esc")
                 Button("End Attempt", systemImage: "xmark", role: .destructive) { trainer.abort() }
@@ -359,7 +359,7 @@ private struct FeedbackRow: View {
                         if !r.isCorrect {
                             Diff.received(r).font(.body.monospaced())
                         } else if r.repeated {
-                            Text("Repeated").font(.caption).foregroundStyle(.secondary)
+                            Text(r.repeatCount > 1 ? "Repeated \(r.repeatCount) times" : "Repeated").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Divider().frame(height: 36)
@@ -373,10 +373,10 @@ private struct FeedbackRow: View {
                     }
                     VStack(alignment: .trailing, spacing: 2) {
                         Image(systemName: "timer").font(.callout).foregroundStyle(.secondary)
-                        Text(ResponseFormat.withUnit(r.responseMs)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        Text(ResponseFormat.withUnit(r.reactionMs)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Response time \(ResponseFormat.withUnit(r.responseMs))")
+                    .accessibilityLabel("Reaction time \(ResponseFormat.withUnit(r.reactionMs))")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -426,8 +426,8 @@ private struct ResultsView: View {
                                  detail: SpeedFormat.secondary(record.peakCPM, wpm: showWPM), symbol: "speedometer", tint: .orange)
                         StatTile(title: "Average", value: SpeedFormat.string(record.averageCPM, wpm: showWPM),
                                  detail: "Started at \(SpeedFormat.string(record.config.startCPM, wpm: showWPM))", symbol: "gauge.with.dots.needle.50percent", tint: .blue)
-                        StatTile(title: "Response (ms)", value: ResponseFormat.string(record.averageResponseMs),
-                                 detail: "Average time to answer", symbol: "timer", tint: .purple)
+                        StatTile(title: "Reaction (ms)", value: ResponseFormat.string(record.averageReactionMs),
+                                 detail: "Average from the end of the sound to the first key", symbol: "timer", tint: .purple)
                     }
 
                     Card {
@@ -505,18 +505,29 @@ struct AttemptResultsTable: View {
                 .width(min: 60, ideal: 120)
             TableColumn("Speed (\(SpeedFormat.unit(wpm: showWPM)))") { r in Text("\(SpeedFormat.value(r.cpm, wpm: showWPM))").monospacedDigit() }
                 .width(min: 50, ideal: 90)
-            TableColumn("Response (ms)") { r in
+            TableColumn("Reaction (ms)") { r in
+                Text(ResponseFormat.string(r.reactionMs))
+                    .monospacedDigit()
+                    .help("From the end of the sound to the first key")
+            }
+                .width(min: 50, ideal: 90)
+            TableColumn("Total (ms)") { r in
                 Text(ResponseFormat.string(r.responseMs))
                     .monospacedDigit()
-                    .help(r.soundMs.map { "From the start of the sound. It lasted \($0) ms." } ?? "")
+                    .foregroundStyle(.secondary)
+                    .help(r.soundMs.map { "From the start of the sound to Return. The sound lasted \($0) ms." } ?? "")
             }
-                .width(min: 50, ideal: 100)
+                .width(min: 50, ideal: 80)
             TableColumn("Max points") { r in Text("\(r.maxPoints)").monospacedDigit().foregroundStyle(.secondary) }
                 .width(min: 50, ideal: 80)
             TableColumn("Points") { r in
                 HStack(spacing: 4) {
                     Text("\(r.points)").monospacedDigit()
-                    if r.repeated { Image(systemName: "arrow.counterclockwise").foregroundStyle(.secondary).help("Repeated") }
+                    if r.repeated {
+                        Image(systemName: "arrow.counterclockwise").foregroundStyle(.secondary)
+                            .help(r.repeatCount > 1 ? "Repeated \(r.repeatCount) times" : "Repeated")
+                        if r.repeatCount > 1 { Text("×\(r.repeatCount)").font(.caption).foregroundStyle(.secondary) }
+                    }
                 }
             }
             .width(min: 44, ideal: 60)

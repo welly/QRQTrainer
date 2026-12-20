@@ -166,7 +166,22 @@ const record = {
     const t = r.results.map((x) => x.responseMs).filter((x) => x != null);
     return t.length ? Math.trunc(t.reduce((a, b) => a + b, 0) / t.length) : null;
   },
+  /// Mean reaction (end of the sound to the first key) in ms, as CallResult.averageReactionMs.
+  reaction(r) {
+    const t = r.results.map(reactionMs).filter((x) => x != null);
+    return t.length ? Math.trunc(t.reduce((a, b) => a + b, 0) / t.length) : null;
+  },
 };
+/// Milliseconds from the end of the sound to the first key, as CallResult.reactionMs: in older attempts without a
+/// first-key time, to Return. Null when the answer wasn't timed.
+function reactionMs(x) {
+  if (x.soundMs == null) return null;
+  if (x.firstKeyMs != null) return Math.max(0, x.firstKeyMs - x.soundMs);
+  return x.responseMs == null ? null : Math.max(0, x.responseMs - x.soundMs);
+}
+/// How many times an answer's item was played again (one for older attempts that only recorded that it was).
+const repeatCount = (x) => x.repeats ?? (x.repeated ? 1 : 0);
+const repeatMark = (x) => (repeatCount(x) > 1 ? ` ↺×${repeatCount(x)}` : repeatCount(x) ? ' ↺' : '');
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 /// Attempts of one kind and length, oldest first. Best scores are only compared between these: a 10-item attempt can't
 /// be compared with a 50-item one.
@@ -582,7 +597,7 @@ function renderCopying() {
     copying.entry,
     copying.feedback,
     el('div', { class: 'controls' },
-      copying.repeat, el('kbd', { class: 'desk' }, 'F6'), el('span', { class: 'muted', style: 'font-size:14px' }, 'no points for a repeat'),
+      copying.repeat, el('kbd', { class: 'desk' }, 'F6'), el('span', { class: 'muted', style: 'font-size:14px' }, 'each repeat costs a quarter of the points'),
       el('span', { class: 'spacer' }),
       el('kbd', { class: 'desk' }, 'esc'), el('button', { class: 'btn danger', type: 'button', onclick: abort }, 'End attempt'))));
   copying.entry.focus();
@@ -611,9 +626,9 @@ function updateCopying() {
     fill(copying.feedback, el('div', { class: 'fb' },
       el('span', { class: `mark ${ok ? 'good' : 'bad'}` }, ok ? '✓' : '✗'),
       el('div', {}, el('div', { class: 'sent' }, r.sent),
-        !ok ? el('div', { class: 'copied' }, diff(r, last.detail)) : r.repeated ? el('small', {}, 'Repeated') : null),
+        !ok ? el('div', { class: 'copied' }, diff(r, last.detail)) : repeatCount(r) ? el('small', {}, repeatCount(r) > 1 ? `Repeated ${repeatCount(r)} times` : 'Repeated') : null),
       el('div', { class: 'pts' }, el('b', {}, `+${r.points}`), el('span', { class: 'muted' }, ` / ${last.detail.maxPoints}`),
-        el('small', {}, `${speed(r.cpm)} · ${r.responseMs == null ? '—' : `${r.responseMs} ms`}`))));
+        el('small', {}, `${speed(r.cpm)} · ${reactionMs(r) == null ? '—' : `${reactionMs(r)} ms to react`}`))));
   }
 }
 
@@ -651,7 +666,7 @@ function summaryTiles(rec, previousBest) {
     tile('Correct', `${record.correct(rec)}/${rec.results.length}`, pct(record.accuracy(rec)), 'var(--good)'),
     tile('Peak speed', speed(peak), otherSpeed(peak), 'var(--warn)'),
     tile('Average', speed(avg), `${rec.config.stepPercent === 0 ? 'Fixed at' : 'Started at'} ${speed(rec.config.startCPM)}`, 'var(--accent)'),
-    tile('Response (ms)', ms(record.response(rec)), 'Average time to answer', 'var(--muted)'));
+    tile('Reaction (ms)', ms(record.reaction(rec)), 'Average from the end of the sound to the first key', 'var(--muted)'));
 }
 
 /// Speed for each item: a line, with a green dot for each copy and a red one for each miss.
@@ -678,7 +693,7 @@ function speedChart(rec) {
 function resultsTable(rec) {
   const details = engine.call('details', { results: rec.results });
   return el('div', { class: 'table-wrap' }, el('table', {},
-    el('thead', {}, el('tr', {}, ['#', '', 'Sent', 'Copied', `Speed (${unit()})`, 'Response (ms)', 'Max points', 'Points'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ['#', '', 'Sent', 'Copied', `Speed (${unit()})`, 'Reaction (ms)', 'Total (ms)', 'Max points', 'Points'].map((h) => el('th', {}, h)))),
     el('tbody', {}, rec.results.map((r, i) => {
       const ok = r.sent === r.received;
       return el('tr', {},
@@ -687,9 +702,10 @@ function resultsTable(rec) {
         el('td', { class: 'mono' }, r.sent),
         el('td', { class: 'mono' }, diff(r, details[i])),
         el('td', {}, String(speedValue(r.cpm))),
-        el('td', { title: r.soundMs != null ? `From the start of the sound. It lasted ${r.soundMs} ms.` : '' }, ms(r.responseMs)),
+        el('td', { title: 'From the end of the sound to the first key' }, ms(reactionMs(r))),
+        el('td', { class: 'muted', title: r.soundMs != null ? `From the start of the sound to Return. The sound lasted ${r.soundMs} ms.` : '' }, ms(r.responseMs)),
         el('td', { class: 'muted' }, String(details[i].maxPoints)),
-        el('td', {}, String(r.points), r.repeated ? el('span', { class: 'muted', title: 'Repeated' }, ' ↺') : null));
+        el('td', {}, String(r.points), repeatCount(r) ? el('span', { class: 'muted', title: repeatCount(r) > 1 ? `Repeated ${repeatCount(r)} times` : 'Repeated' }, repeatMark(r)) : null));
     }))));
 }
 
@@ -828,7 +844,7 @@ function openAttempt(rec) {
     el('dl', { class: 'facts', style: 'margin:10px 4px 14px' },
       [['Correct', `${record.correct(rec)} of ${rec.results.length}`], ['Peak speed', speed(record.peak(rec))],
         ['Average speed', speed(record.average(rec))], [fixed ? 'Speed' : 'Start speed', speed(rec.config.startCPM)],
-        ['Avg response (ms)', ms(record.response(rec))], ['Speed step', fixed ? 'Fixed speed' : `${rec.config.stepPercent}% per copy`]]
+        ['Avg reaction (ms)', ms(record.reaction(rec))], ['Speed step', fixed ? 'Fixed speed' : `${rec.config.stepPercent}% per copy`]]
         .flatMap(([k, val]) => [el('dt', {}, k), el('dd', {}, val)])),
     el('div', { class: 'card' }, speedChart(rec)),
     el('div', { class: 'card', style: 'padding:6px 4px' }, resultsTable(rec)));
@@ -846,11 +862,11 @@ $('deleteAttempt').addEventListener('click', () => {
 /// The Mac app's CSV columns (HistoryStore.csv).
 function exportCSV() {
   track('history/export csv');
-  const lines = ['date,source,callsigns,score,correct,peak_cpm,peak_wpm,average_cpm,start_cpm,average_response_ms'];
+  const lines = ['date,source,callsigns,score,correct,peak_cpm,peak_wpm,average_cpm,start_cpm,average_response_ms,average_reaction_ms'];
   for (const r of [...history].sort(byDate)) {
     const peak = record.peak(r);
     lines.push([r.date, `"${r.source.replaceAll('"', '""')}"`, r.results.length, record.score(r), record.correct(r),
-      Math.round(peak), Math.round(peak / 5), Math.round(record.average(r)), Math.round(r.config.startCPM), record.response(r) ?? ''].join(','));
+      Math.round(peak), Math.round(peak / 5), Math.round(record.average(r)), Math.round(r.config.startCPM), record.response(r) ?? '', record.reaction(r) ?? ''].join(','));
   }
   const a = el('a', { href: URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' })), download: 'QRQTrainer-history.csv' });
   document.body.append(a);
